@@ -1,26 +1,27 @@
 // ============================================================
-// অ্যাপের মূল লজিক। এই ফাইলটা সাধারণত এডিট করার দরকার নেই।
+// Main app logic. You normally shouldn't need to edit this file.
 //
-// এখন সাইটটা ৩টা "পেজে" ভাগ করা আছে (URL হ্যাশ দিয়ে):
-//   #/                          -> হোম (সব সেমিস্টার)
-//   #/semester/<semIndex>       -> ঐ সেমিস্টারের সব কোর্স
-//   #/course/<semIndex>/<name>  -> ঐ কোর্সের ফাইলসমূহ
-// এতে ব্রাউজারের Back বাটন কাজ করে এবং প্রতিটা পেজের আলাদা লিংকও শেয়ার করা যায়।
+// The site is split into 3 "pages" using the URL hash:
+//   #/                          -> Home (all semesters)
+//   #/semester/<semIndex>       -> All courses in that semester
+//   #/course/<semIndex>/<name>  -> Files for that course
+// This makes the browser Back button work, and each page has its own
+// shareable link.
 // ============================================================
 
 const DRIVE_FILES_API = "https://www.googleapis.com/drive/v3/files";
 const DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3/files";
 
 let isAdmin = false;
-let accessToken = null; // Drive write অ্যাক্সেসের জন্য OAuth token
-let folderCache = {};   // path -> folderId ক্যাশ, বারবার লুকআপ এড়াতে
+let accessToken = null; // OAuth token for Drive write access
+let folderCache = {};   // path -> folderId cache, to avoid repeated lookups
 let pendingUpload = null; // { semester, course, category }
 
-// ---------------- হ্যাশ রাউটিং ----------------
+// ---------------- Hash routing ----------------
 
 function navigateTo(hash) {
   if (location.hash === hash) {
-    renderFromHash(); // হ্যাশ একই থাকলেও জোর করে রি-রেন্ডার করা
+    renderFromHash(); // force a re-render even if the hash didn't change
   } else {
     location.hash = hash;
   }
@@ -46,7 +47,7 @@ function renderFromHash() {
   }
 }
 
-// ---------------- পেজ ১: হোম ----------------
+// ---------------- Page 1: Home ----------------
 
 function showHomeView() {
   document.getElementById("home-view").classList.remove("hidden");
@@ -60,20 +61,20 @@ function renderHomeView() {
   grid.innerHTML = "";
 
   if (!CONFIG.SEMESTERS.length) {
-    grid.innerHTML = `<p class="empty-note">এখনো কোনো সেমিস্টার যোগ করা হয়নি।</p>`;
+    grid.innerHTML = `<p class="empty-note">No semesters added yet.</p>`;
     return;
   }
 
   CONFIG.SEMESTERS.forEach((sem, i) => {
     const card = document.createElement("div");
     card.className = "course-card";
-    card.innerHTML = `<h3>${sem.name}</h3><span class="file-count">${sem.courses.length} টি কোর্স</span>`;
+    card.innerHTML = `<h3>${sem.name}</h3>`;
     card.onclick = () => navigateTo(`#/semester/${i}`);
     grid.appendChild(card);
   });
 }
 
-// ---------------- পেজ ২: সেমিস্টারের কোর্স তালিকা ----------------
+// ---------------- Page 2: Courses in a semester ----------------
 
 function showSemesterView(semIndex) {
   document.getElementById("home-view").classList.add("hidden");
@@ -90,20 +91,20 @@ function renderSemesterView(semIndex) {
   grid.innerHTML = "";
 
   if (!sem.courses.length) {
-    grid.innerHTML = `<p class="empty-note">এই সেমিস্টারে এখনো কোনো কোর্স যোগ করা হয়নি। config.js ফাইলে যোগ করুন।</p>`;
+    grid.innerHTML = `<p class="empty-note">No courses added to this semester yet. Add them in config.js.</p>`;
     return;
   }
 
   sem.courses.forEach((courseName) => {
     const card = document.createElement("div");
     card.className = "course-card";
-    card.innerHTML = `<h3>${courseName}</h3><span class="file-count">${CONFIG.CATEGORIES.length} টি ভাগ</span>`;
+    card.innerHTML = `<h3>${courseName}</h3>`;
     card.onclick = () => navigateTo(`#/semester/${semIndex}/${encodeURIComponent(courseName)}`);
     grid.appendChild(card);
   });
 }
 
-// ---------------- পেজ ৩: কোর্সের ভেতরের ফাইল ----------------
+// ---------------- Page 3: Files inside a course ----------------
 
 function showCourseDetailView(semIndex, courseName) {
   document.getElementById("home-view").classList.add("hidden");
@@ -125,11 +126,11 @@ function renderCourseDetailView(semIndex, courseName) {
   CONFIG.CATEGORIES.forEach((category) => {
     const col = document.createElement("div");
     col.className = "category-col";
-    col.innerHTML = `<h4>${category}</h4><div class="file-list" data-loading>লোড হচ্ছে...</div>`;
+    col.innerHTML = `<h4>${category}</h4><div class="file-list" data-loading>Loading...</div>`;
     if (isAdmin) {
       const btn = document.createElement("button");
       btn.className = "add-file-btn";
-      btn.textContent = "+ নতুন ফাইল যোগ করুন";
+      btn.textContent = "+ Add New File";
       btn.onclick = () => openUploadModal(semesterName, courseName, category);
       col.appendChild(btn);
     }
@@ -139,21 +140,76 @@ function renderCourseDetailView(semIndex, courseName) {
   });
 }
 
-function renderFileList(container, files) {
-  if (!files.length) {
-    container.innerHTML = `<p class="detail-sub" style="margin:0;">এখনো কোনো ফাইল নেই</p>`;
+const LINKS_FILE_NAME = "_links.json";
+
+function renderFileList(container, items) {
+  if (!items.length) {
+    container.innerHTML = `<p class="detail-sub" style="margin:0;">No files yet</p>`;
     return;
   }
   container.innerHTML = "";
-  files.forEach((f) => {
+  items.forEach((f) => {
     const row = document.createElement("div");
     row.className = "file-row";
-    row.innerHTML = `<a href="https://drive.google.com/file/d/${f.id}/view" target="_blank" rel="noopener">${f.name}</a>`;
+    row.innerHTML = `<a href="${f.url}" target="_blank" rel="noopener">${f.name}</a>`;
     container.appendChild(row);
   });
 }
 
-// ---------------- Drive: ফোল্ডার খোঁজা / বানানো ----------------
+// Finds the _links.json file inside a folder (if any) and returns its id + parsed contents.
+async function getLinksFile(folderId) {
+  const q = encodeURIComponent(`name='${LINKS_FILE_NAME}' and '${folderId}' in parents and trashed=false`);
+  const url = `${DRIVE_FILES_API}?q=${q}&fields=files(id)&key=${CONFIG.API_KEY}`;
+  const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+  const res = await fetch(url, { headers });
+  const data = await res.json();
+  if (!data.files || !data.files.length) return { id: null, links: [] };
+
+  const fileId = data.files[0].id;
+  try {
+    const contentRes = await fetch(`${DRIVE_FILES_API}/${fileId}?alt=media&key=${CONFIG.API_KEY}`, { headers });
+    const links = await contentRes.json();
+    return { id: fileId, links: Array.isArray(links) ? links : [] };
+  } catch (e) {
+    return { id: fileId, links: [] };
+  }
+}
+
+// Creates or updates the _links.json file inside a folder with the given array of {name, url}.
+async function saveLinksFile(folderId, existingFileId, links) {
+  const blob = new Blob([JSON.stringify(links)], { type: "application/json" });
+
+  if (existingFileId) {
+    await fetch(`${DRIVE_UPLOAD_API}/${existingFileId}?uploadType=media`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      body: blob,
+    });
+    return existingFileId;
+  }
+
+  const metadata = { name: LINKS_FILE_NAME, parents: [folderId], mimeType: "application/json" };
+  const form = new FormData();
+  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+  form.append("file", blob);
+  const res = await fetch(`${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: form,
+  });
+  const data = await res.json();
+
+  // Make the registry file publicly readable so visitors without a token can load it
+  await fetch(`${DRIVE_FILES_API}/${data.id}/permissions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ role: "reader", type: "anyone" }),
+  });
+
+  return data.id;
+}
+
+// ---------------- Drive: find / create folders ----------------
 
 async function findFolder(name, parentId) {
   const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and '${parentId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`);
@@ -212,23 +268,36 @@ async function loadFileList(semesterName, courseName, category, container) {
       renderFileList(container, []);
       return;
     }
-    const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
+
+    // Files placed directly in the Drive folder (auto-detected), skipping our internal registry file
+    const q = encodeURIComponent(`'${folderId}' in parents and trashed=false and name != '${LINKS_FILE_NAME}'`);
     const url = `${DRIVE_FILES_API}?q=${q}&fields=files(id,name,createdTime)&orderBy=createdTime&key=${CONFIG.API_KEY}`;
-    const res = await fetch(url);
+    const headers = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+    const res = await fetch(url, { headers });
     const data = await res.json();
-    renderFileList(container, data.files || []);
+    const driveFiles = (data.files || []).map((f) => ({
+      name: f.name,
+      url: `https://drive.google.com/file/d/${f.id}/view`,
+    }));
+
+    // Manually added links (e.g. someone else's Drive link)
+    const { links } = await getLinksFile(folderId);
+
+    renderFileList(container, [...driveFiles, ...links]);
   } catch (e) {
-    container.innerHTML = `<p class="detail-sub" style="margin:0;">ফাইল লোড করা যায়নি</p>`;
+    console.error("loadFileList failed for", semesterName, courseName, category, e);
+    container.innerHTML = `<p class="detail-sub" style="margin:0;">Could not load files</p>`;
   }
 }
 
-// ---------------- আপলোড ----------------
+// ---------------- Add file (as a Google Drive link) ----------------
 
 function openUploadModal(semester, course, category) {
   pendingUpload = { semester, course, category };
   document.getElementById("upload-target-label").textContent = `${semester} → ${course} → ${category}`;
   document.getElementById("upload-filename").value = "";
   document.getElementById("upload-file-input").value = "";
+  document.getElementById("upload-link-input").value = "";
   document.getElementById("upload-progress").textContent = "";
   document.getElementById("upload-modal").classList.remove("hidden");
 }
@@ -240,51 +309,64 @@ function closeUploadModal() {
 
 async function confirmUpload() {
   const displayName = document.getElementById("upload-filename").value.trim();
-  const fileInput = document.getElementById("upload-file-input");
-  const file = fileInput.files[0];
+  const file = document.getElementById("upload-file-input").files[0];
+  const linkUrl = document.getElementById("upload-link-input").value.trim();
   const progress = document.getElementById("upload-progress");
 
-  if (!displayName) { progress.textContent = "ফাইলের একটা নাম দিন।"; return; }
-  if (!file) { progress.textContent = "একটা PDF ফাইল বেছে নিন।"; return; }
-  if (!accessToken) { progress.textContent = "উপরে 'Drive সংযুক্ত করুন' বাটনে ক্লিক করুন, তারপর আবার চেষ্টা করুন।"; return; }
+  if (!displayName) { progress.textContent = "Please enter a file name."; return; }
+  if (!file && !linkUrl) { progress.textContent = "Either choose a PDF to upload, or paste a link."; return; }
+  if (file && linkUrl) { progress.textContent = "Please use only one: upload a file OR paste a link, not both."; return; }
+  if (!accessToken) { progress.textContent = "Click 'Connect Drive' above, then try again."; return; }
 
-  progress.textContent = "ফোল্ডার প্রস্তুত করা হচ্ছে...";
+  progress.textContent = "Preparing folder...";
   const { semester, course, category } = pendingUpload;
   const folderId = await resolveFolderPath([semester, course, category], true);
 
-  progress.textContent = "আপলোড হচ্ছে...";
-  const metadata = { name: displayName.endsWith(".pdf") ? displayName : displayName + ".pdf", parents: [folderId] };
-  const form = new FormData();
-  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
-  form.append("file", file);
-
   try {
-    const res = await fetch(`${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}` },
-      body: form,
-    });
-    const data = await res.json();
-    if (!data.id) throw new Error("upload failed");
+    if (file) {
+      progress.textContent = "Uploading...";
+      const metadata = {
+        name: displayName.endsWith(".pdf") ? displayName : displayName + ".pdf",
+        parents: [folderId],
+      };
+      const form = new FormData();
+      form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+      form.append("file", file);
 
-    // সবার জন্য পাবলিক-ভিউ অ্যাক্সেস নিশ্চিত করা
-    await fetch(`${DRIVE_FILES_API}/${data.id}/permissions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ role: "reader", type: "anyone" }),
-    });
+      const res = await fetch(`${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: form,
+      });
+      const data = await res.json();
+      if (!data.id) throw new Error("upload failed");
 
-    progress.textContent = "সম্পন্ন হয়েছে!";
+      // Make the uploaded file publicly viewable
+      await fetch(`${DRIVE_FILES_API}/${data.id}/permissions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "reader", type: "anyone" }),
+      });
+      // No need to also record this in links.json — it will be auto-detected
+      // straight from the Drive folder next time the list loads.
+    } else {
+      progress.textContent = "Saving link...";
+      const { id: linksFileId, links } = await getLinksFile(folderId);
+      links.push({ name: displayName, url: linkUrl });
+      await saveLinksFile(folderId, linksFileId, links);
+    }
+
+    progress.textContent = "Done!";
     setTimeout(() => {
       closeUploadModal();
-      renderFromHash(); // বর্তমান কোর্স পেজ রিফ্রেশ করা, যাতে নতুন ফাইল দেখা যায়
+      renderFromHash(); // refresh the current course page so the new file shows up
     }, 600);
   } catch (e) {
-    progress.textContent = "আপলোডে সমস্যা হয়েছে, আবার চেষ্টা করুন।";
+    progress.textContent = "Something went wrong, please try again.";
   }
 }
 
-// ---------------- Google সাইন-ইন (এডমিন যাচাই) ----------------
+// ---------------- Google Sign-In (admin check) ----------------
 
 function decodeJwt(token) {
   const payload = token.split(".")[1];
@@ -298,9 +380,9 @@ function handleCredentialResponse(response) {
     document.getElementById("admin-status").classList.remove("hidden");
     document.getElementById("admin-name").textContent = payload.name || payload.email;
     document.getElementById("signin-box").innerHTML = "";
-    renderFromHash(); // এডমিন বাটন (+ নতুন ফাইল যোগ করুন) দেখানোর জন্য বর্তমান পেজ রি-রেন্ডার
+    renderFromHash(); // re-render the current page so the admin "Add File" button appears
   } else {
-    alert("এই সাইটে এডমিন হিসেবে শুধু নির্দিষ্ট একাউন্ট প্রবেশ করতে পারে। আপনি সাধারণ ভিজিটর হিসেবে ফাইল দেখতে পারবেন।");
+    alert("Only a specific account can sign in as admin on this site. You can still view files as a regular visitor.");
   }
 }
 
@@ -310,14 +392,14 @@ function requestDriveAccess() {
     scope: "https://www.googleapis.com/auth/drive.file",
     callback: (resp) => {
       if (resp.error) {
-        alert("Drive অ্যাক্সেস দেওয়া যায়নি: " + resp.error + "। পপ-আপ ব্লকার বন্ধ করে আবার চেষ্টা করুন।");
+        alert("Drive access was not granted: " + resp.error + ". Please disable your pop-up blocker and try again.");
         return;
       }
       accessToken = resp.access_token;
       const btn = document.getElementById("connect-drive-btn");
-      btn.textContent = "Drive সংযুক্ত ✓";
+      btn.textContent = "Drive Connected ✓";
       btn.disabled = true;
-      renderFromHash(); // এডমিন মোডে থাকা কোর্স পেজ আবার লোড করা, যাতে আপলোড বাটন দেখা যায়
+      renderFromHash(); // reload the current course page so the upload button appears
     },
   });
   tokenClient.requestAccessToken();
@@ -343,7 +425,7 @@ function initSignInButton() {
   });
 }
 
-// ---------------- ইনিট ----------------
+// ---------------- Init ----------------
 
 window.onload = () => {
   renderFromHash();
@@ -355,7 +437,7 @@ window.onload = () => {
   document.getElementById("upload-cancel").onclick = closeUploadModal;
   document.getElementById("upload-confirm").onclick = confirmUpload;
 
-  // Google-এর স্ক্রিপ্ট লোড হতে একটু সময় লাগতে পারে
+  // Google's script may take a moment to load
   const waitForGoogle = setInterval(() => {
     if (window.google && google.accounts) {
       clearInterval(waitForGoogle);

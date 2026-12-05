@@ -1,13 +1,13 @@
 :root {
-  --ink: #1B2A3A;
-  --ink-deep: #131f2b;
-  --paper: #EDE6D6;
-  --paper-light: #F5F1E8;
-  --brass: #9C7A3C;
+  --ink: #1a1a1a;
+  --ink-deep: #0d0d0d;
+  --paper: #ffffff;
+  --paper-light: #f0f0ee;
+  --brass: #4a4a4a;
   --stamp-red: #8B3A3A;
-  --text-dark: #2B2118;
-  --text-soft: #6b5e4d;
-  --border-soft: rgba(43, 33, 24, 0.18);
+  --text-dark: #1a1a1a;
+  --text-soft: #5a5a5a;
+  --border-soft: rgba(0, 0, 0, 0.14);
 
   --font-display: "Tiro Bangla", serif;
   --font-body: "Hind Siliguri", sans-serif;
@@ -139,53 +139,51 @@ body {
   background: var(--paper);
   padding: clamp(24px, 4vw, 40px) clamp(20px, 5vw, 56px);
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
   min-height: 280px;
+}
+
+@media (max-width: 640px) {
+  .course-grid { grid-template-columns: 1fr; }
 }
 
 .course-grid.hidden, .course-detail.hidden { display: none; }
 
 .course-card {
-  position: relative;
-  background: var(--paper-light);
-  border: 1px solid var(--border-soft);
-  border-radius: 6px;
-  padding: 22px 18px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: #262626;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  padding: 10px 16px;
+  min-height: 38px;
   cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-  color: var(--text-dark);
-}
-
-.course-card::before {
-  content: "";
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ink);
-  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.2);
-  opacity: 0.15;
+  transition: background 0.15s ease, border-color 0.15s ease;
+  color: var(--paper-light);
 }
 
 .course-card:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 10px 24px rgba(27, 42, 58, 0.18);
+  background: #333333;
   border-color: var(--brass);
 }
 
 .course-card h3 {
-  font-family: var(--font-display);
-  font-size: 18px;
-  margin: 6px 0 10px;
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 15px;
+  margin: 0;
+  color: var(--paper-light);
 }
 
 .course-card .file-count {
+  display: block;
   font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-soft);
+  font-size: 11px;
+  margin-top: 4px;
+  color: rgba(240, 240, 238, 0.5);
 }
 
 .empty-note {
@@ -195,6 +193,7 @@ body {
   text-align: center;
   padding: 40px 0;
 }
+
 
 /* ---------- Course detail ---------- */
 .course-detail {
@@ -228,40 +227,55 @@ body {
 }
 
 .category-columns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 20px;
+  display: flex;
+  flex-direction: column;
 }
 
 .category-col {
-  background: var(--paper-light);
-  border: 1px solid var(--border-soft);
-  border-radius: 8px;
-  padding: 18px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 20px 4px;
+  border-bottom: 1px solid var(--border-soft);
 }
+.category-col:last-child { border-bottom: none; }
+.category-col:nth-child(even) { background: var(--paper-light); }
 
 .category-col h4 {
-  font-family: var(--font-display);
-  margin: 0 0 4px;
-  font-size: 16px;
-  border-bottom: 2px solid var(--brass);
-  padding-bottom: 8px;
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  text-align: center;
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--text-soft);
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.file-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 10px;
 }
 
 .file-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 0;
-  border-bottom: 1px dashed var(--border-soft);
-  font-size: 14px;
+  justify-content: center;
+  text-align: center;
+  padding: 8px 12px;
+  background: #262626;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  font-size: 13px;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
-.file-row:last-child { border-bottom: none; }
+.file-row:hover { background: #333333; border-color: var(--brass); }
 
 .file-row a {
-  color: var(--text-dark);
+  color: var(--paper-light);
   text-decoration: none;
-  flex: 1;
 }
 .file-row a:hover { color: var(--brass); text-decoration: underline; }
 
@@ -292,9 +306,9 @@ body {
 /* ---------- Footer ---------- */
 .site-footer {
   text-align: center;
-  padding: 20px;
-  font-size: 12px;
-  color: rgba(237, 230, 214, 0.4);
+  padding: 10px;
+  font-size: 14px;
+  color: rgba(237, 230, 214, 1);
 }
 
 /* ---------- Modal ---------- */
